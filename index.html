@@ -747,17 +747,46 @@
         updateCountdown();
         setInterval(updateCountdown, 1000);
 
-        // Photo extension auto-detect: some photos are .jpeg, some are .png (or other
-        // casing). Every <img data-src-base="media/photoN"> tries each extension in
-        // turn until one loads, so it doesn't matter which format a given photo is in.
+        // Photo extension + case auto-detect: some photos are .jpeg, some are .png,
+        // and the exact filename case can differ (e.g. "photo2.png" vs "Photo2.PNG").
+        // Local previews (Mac/Windows) are case-insensitive so this hides the problem,
+        // but GitHub Pages runs on a case-sensitive Linux server, so a mismatched
+        // case 404s live even though it works locally. This tries every realistic
+        // filename + extension combination until one actually loads.
         function setupImageFallback() {
-            const exts = ['jpeg', 'jpg', 'png', 'JPG', 'JPEG', 'PNG'];
+            const exts = ['jpeg', 'jpg', 'png', 'JPG', 'JPEG', 'PNG', 'Jpeg', 'Jpg', 'Png'];
             document.querySelectorAll('img[data-src-base]').forEach(img => {
-                const base = img.getAttribute('data-src-base');
+                const fullBase = img.getAttribute('data-src-base'); // e.g. "media/photo2"
+                const slashIdx = fullBase.lastIndexOf('/');
+                const folder = slashIdx >= 0 ? fullBase.slice(0, slashIdx + 1) : '';
+                const name = slashIdx >= 0 ? fullBase.slice(slashIdx + 1) : fullBase;
+
+                // Build filename-case variants: as-given, all lowercase, all uppercase,
+                // and capitalized (first letter upper).
+                const nameVariants = Array.from(new Set([
+                    name,
+                    name.toLowerCase(),
+                    name.toUpperCase(),
+                    name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()
+                ]));
+
+                // Build the full candidate list (name variant x extension), deduped.
+                const candidates = [];
+                const seen = new Set();
+                nameVariants.forEach(n => {
+                    exts.forEach(ext => {
+                        const url = folder + n + '.' + ext;
+                        if (!seen.has(url)) {
+                            seen.add(url);
+                            candidates.push(url);
+                        }
+                    });
+                });
+
                 let i = 0;
                 function tryNext() {
-                    if (i >= exts.length) return;
-                    img.src = base + '.' + exts[i];
+                    if (i >= candidates.length) return;
+                    img.src = candidates[i];
                     i++;
                 }
                 img.addEventListener('error', tryNext);
